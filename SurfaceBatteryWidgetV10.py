@@ -146,6 +146,42 @@ user32.KillTimer.restype = wintypes.BOOL
 
 
 
+def current_desktop_name() -> str:
+    try:
+        user32.GetThreadDesktop.argtypes = [wintypes.DWORD]
+        user32.GetThreadDesktop.restype = wintypes.HANDLE
+        kernel32.GetCurrentThreadId.argtypes = []
+        kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+        user32.GetUserObjectInformationW.argtypes = [
+            wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.DWORD)
+        ]
+        user32.GetUserObjectInformationW.restype = wintypes.BOOL
+        hdesk = user32.GetThreadDesktop(kernel32.GetCurrentThreadId())
+        buf = ctypes.create_unicode_buffer(256)
+        needed = wintypes.DWORD()
+        if user32.GetUserObjectInformationW(hdesk, 2, buf, ctypes.sizeof(buf), ctypes.byref(needed)):
+            return buf.value
+    except Exception:
+        pass
+    return ""
+
+
+def attach_default_desktop() -> bool:
+    try:
+        if current_desktop_name().lower() == "default":
+            return True
+        user32.OpenDesktopW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        user32.OpenDesktopW.restype = wintypes.HANDLE
+        user32.SetThreadDesktop.argtypes = [wintypes.HANDLE]
+        user32.SetThreadDesktop.restype = wintypes.BOOL
+        hdefault = user32.OpenDesktopW("Default", 0, False, 0x01FF)
+        if hdefault and user32.SetThreadDesktop(hdefault):
+            return True
+    except Exception as exc:
+        log(f"Attach default desktop failed: {exc!r}")
+    return current_desktop_name().lower() == "default"
+
+
 def enable_dpi_awareness() -> None:
     try:
         user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
@@ -950,6 +986,23 @@ def main() -> None:
     enable_dpi_awareness()
     if not acquire_single_instance():
         return
+    if not attach_default_desktop():
+        import threading
+        err = []
+        def _ui_thread() -> None:
+            try:
+                attach_default_desktop()
+                log(f"UI thread desktop: {current_desktop_name()}")
+                SurfaceBatteryWidget().run()
+            except Exception as exc:
+                err.append(exc)
+        t = threading.Thread(target=_ui_thread, name="WidgetUI")
+        t.start()
+        t.join()
+        if err:
+            raise err[0]
+        return
+    log(f"Main thread desktop: {current_desktop_name()}")
     SurfaceBatteryWidget().run()
 
 

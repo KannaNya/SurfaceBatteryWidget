@@ -13,6 +13,13 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--exercise-recovery', action='store_true')
     args = parser.parse_args()
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32.OpenDesktopW.argtypes = [ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_uint]
+    user32.OpenDesktopW.restype = ctypes.c_void_p
+    user32.SetThreadDesktop.argtypes = [ctypes.c_void_p]
+    hdefault = user32.OpenDesktopW('Default', 0, 0, 0x01FF)
+    if hdefault:
+        user32.SetThreadDesktop(hdefault)
     ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     hwnd = win32gui.FindWindow('SurfaceBatteryWidgetV10Window', None)
     if not hwnd:
