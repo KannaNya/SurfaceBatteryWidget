@@ -31,3 +31,5 @@ Start_SurfaceBatteryTray.cmd
 Start_SurfaceBatteryWidget.cmd
 Start_SurfaceBatteryWidgetV[2-7].cmd
 Start_SurfacePowerMonitor.cmd
+
+patch-codex-reasoning-labels.*

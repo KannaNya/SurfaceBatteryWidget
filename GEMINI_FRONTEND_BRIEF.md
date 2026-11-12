@@ -11,18 +11,18 @@ Windows.
 
 - `PdhPowerMeter` power reading and its unit conversion.
 - `BatteryReader` WMI data retrieval.
-- One-second background refresh and UI-thread message handoff.
+- One-second UI timer with nonblocking snapshots from separate sensor/diary COM workers.
 - ETA calculation and AC/unavailable states.
 - Single-instance mutex.
 - Per-monitor DPI awareness.
 - Always-on-top tool window behavior.
-- Right-click menu, drag lock, right-edge relock, and exit actions.
+- Mouse click-through; no dragging or right-click menu.
 - HKCU startup registration and cleanup of earlier startup entries.
 - Positioning relative to the monitor work area, not a guessed taskbar size.
 
 ## Visual constraints from user testing
 
-- Keep a compact, near-square rounded rectangle; avoid a long horizontal bar.
+- Preserve the compact horizontal taskbar strip; do not revert to a vertical capsule.
 - Do not use a pill inside another pill.
 - Do not use decorative green status bars.
 - Do not show a `Remaining` label, battery percentage, or watt-hours.
@@ -43,7 +43,7 @@ model such as `{eta_text, watts_text, power_online, updated_at}` is sufficient.
 ## Acceptance checks
 
 1. The visible ETA changes without restarting the process.
-2. Right-click opens the menu reliably; touch long-press may use the same path.
+2. No context menu or drag behavior; pointer input passes through the strip.
 3. Only one widget process remains after repeated launches.
 4. The window remains sharp at 100%, 150%, and 200% scaling.
 5. Transparent corners have smooth alpha with no black or colored fringe.
