@@ -23,6 +23,13 @@ ENERGY_SAVER_STATUS_INTERVAL = 60.0
 SYSTEM_BATTERY_STATE_LEVEL = 5
 TH32CS_SNAPPROCESS = 0x00000002
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+PROCESS_SET_INFORMATION = 0x0200
+NORMAL_PRIORITY_CLASS = 0x00000020
+IDLE_PRIORITY_CLASS = 0x00000040
+BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
+ProcessPowerThrottling = 4
+PROCESS_POWER_THROTTLING_CURRENT_VERSION = 1
+PROCESS_POWER_THROTTLING_EXECUTION_SPEED = 0x1
 INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 powrprof = ctypes.WinDLL("powrprof", use_last_error=True)
@@ -55,6 +62,14 @@ class SYSTEM_BATTERY_STATE(ctypes.Structure):
 
 class FILETIME(ctypes.Structure):
     _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+
+class PROCESS_POWER_THROTTLING_STATE(ctypes.Structure):
+    _fields_ = [
+        ("Version", wintypes.ULONG),
+        ("ControlMask", wintypes.ULONG),
+        ("StateMask", wintypes.ULONG),
+    ]
 
 
 class PROCESSENTRY32W(ctypes.Structure):
@@ -92,6 +107,17 @@ kernel32.GetProcessTimes.argtypes = [
     ctypes.POINTER(FILETIME),
 ]
 kernel32.GetProcessTimes.restype = wintypes.BOOL
+kernel32.GetPriorityClass.argtypes = [wintypes.HANDLE]
+kernel32.GetPriorityClass.restype = wintypes.DWORD
+kernel32.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+kernel32.SetPriorityClass.restype = wintypes.BOOL
+kernel32.SetProcessInformation.argtypes = [
+    wintypes.HANDLE,
+    ctypes.c_int,
+    ctypes.c_void_p,
+    wintypes.DWORD,
+]
+kernel32.SetProcessInformation.restype = wintypes.BOOL
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.restype = wintypes.BOOL
 powrprof.CallNtPowerInformation.argtypes = [
@@ -470,9 +496,32 @@ class PowerDiary:
                 exe_name = str(entry.szExeFile)
                 base_name = exe_name[:-4] if exe_name.lower().endswith(".exe") else exe_name
                 if pid > 4 and pid != self.own_pid and base_name not in ("Idle", "System"):
-                    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+                    access = PROCESS_QUERY_LIMITED_INFORMATION
+                    lower_base = base_name.lower()
+                    if lower_base in ("chatgpt", "codex", "codex-computer-use"):
+                        access |= PROCESS_SET_INFORMATION
+                    handle = kernel32.OpenProcess(access, False, pid)
+                    if not handle and access != PROCESS_QUERY_LIMITED_INFORMATION:
+                        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
                     if handle:
                         try:
+                            if lower_base in ("chatgpt", "codex"):
+                                pri = kernel32.GetPriorityClass(handle)
+                                if pri in (IDLE_PRIORITY_CLASS, BELOW_NORMAL_PRIORITY_CLASS):
+                                    kernel32.SetPriorityClass(handle, NORMAL_PRIORITY_CLASS)
+                                throttle = PROCESS_POWER_THROTTLING_STATE(
+                                    PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+                                    PROCESS_POWER_THROTTLING_EXECUTION_SPEED,
+                                    0,
+                                )
+                                kernel32.SetProcessInformation(
+                                    handle,
+                                    ProcessPowerThrottling,
+                                    ctypes.byref(throttle),
+                                    ctypes.sizeof(throttle),
+                                )
+                            elif lower_base == "codex-computer-use":
+                                kernel32.SetPriorityClass(handle, BELOW_NORMAL_PRIORITY_CLASS)
                             if kernel32.GetProcessTimes(
                                 handle,
                                 ctypes.byref(c_time),
