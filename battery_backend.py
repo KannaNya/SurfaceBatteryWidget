@@ -22,7 +22,6 @@ MAX_REASONABLE_BATTERY_WATTS = 180.0
 ENERGY_SAVER_STATUS_INTERVAL = 60.0
 SYSTEM_BATTERY_STATE_LEVEL = 5
 TH32CS_SNAPPROCESS = 0x00000002
-PROCESS_TERMINATE = 0x0001
 PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 PROCESS_SET_INFORMATION = 0x0200
 NORMAL_PRIORITY_CLASS = 0x00000020
@@ -119,8 +118,6 @@ kernel32.SetProcessInformation.argtypes = [
     wintypes.DWORD,
 ]
 kernel32.SetProcessInformation.restype = wintypes.BOOL
-kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
-kernel32.TerminateProcess.restype = wintypes.BOOL
 kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
 kernel32.CloseHandle.restype = wintypes.BOOL
 powrprof.CallNtPowerInformation.argtypes = [
@@ -434,7 +431,6 @@ class PowerDiary:
         self.last_sample_time = 0.0
         self.last_summary_time = 0.0
         self.last_raw: dict[tuple[int, str], tuple[int, int, str]] = {}
-        self.cua_spin_strikes: dict[int, int] = {}
         self.process_score = defaultdict(float)
         self.process_peak = defaultdict(float)
         self.power_seconds = 0.0
@@ -504,8 +500,6 @@ class PowerDiary:
                     lower_base = base_name.lower()
                     if lower_base in ("chatgpt", "codex"):
                         access |= PROCESS_SET_INFORMATION
-                    elif lower_base == "codex-computer-use":
-                        access |= PROCESS_TERMINATE
                     handle = kernel32.OpenProcess(access, False, pid)
                     if not handle and access != PROCESS_QUERY_LIMITED_INFORMATION:
                         handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
@@ -546,19 +540,6 @@ class PowerDiary:
                                     delta_timestamp = timestamp - prev_timestamp
                                     if delta_raw >= 0 and delta_timestamp > 0:
                                         cpu_percent = (delta_raw / delta_timestamp) * 100.0 / self.cpu_count
-                                        if lower_base == "codex-computer-use":
-                                            strikes = getattr(self, "cua_spin_strikes", {})
-                                            if cpu_percent >= 2.5:
-                                                strikes[pid] = strikes.get(pid, 0) + 1
-                                                if strikes[pid] >= 6:
-                                                    if kernel32.TerminateProcess(handle, 1):
-                                                        log(
-                                                            f"Terminated runaway codex-computer-use PID {pid} "
-                                                            f"(sustained {cpu_percent * self.cpu_count:.1f}% of 1 core)"
-                                                        )
-                                                    strikes.pop(pid, None)
-                                            else:
-                                                strikes.pop(pid, None)
                                         if cpu_percent >= 0.1:
                                             activity.append({"pid": pid, "name": base_name, "cpu_percent": cpu_percent})
                                             if elapsed:
