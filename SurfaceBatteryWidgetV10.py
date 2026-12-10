@@ -845,14 +845,21 @@ class SurfaceBatteryWidget:
         self.tick += 1
         sample = self.sensors.snapshot()
         if sample is not None:
-            if sample.online != self.last_charging:
+            mode = (sample.online, sample.charging, sample.discharging)
+            if mode != getattr(self, "last_power_mode", None):
                 self.smooth_watts = None
-            if sample.system_watts is not None and sample.system_watts > 0:
+                self.last_power_mode = mode
+            weak_ac_drain = bool(sample.online and not sample.charging and sample.discharging)
+            raw_w = sample.discharge_rate_w if weak_ac_drain else sample.system_watts
+            if raw_w is not None and raw_w > 0:
                 if self.smooth_watts is None:
-                    self.smooth_watts = sample.system_watts
+                    self.smooth_watts = raw_w
                 else:
-                    self.smooth_watts = self.smooth_watts * 0.65 + sample.system_watts * 0.35
-                sample = replace(sample, system_watts=self.smooth_watts)
+                    self.smooth_watts = self.smooth_watts * 0.65 + raw_w * 0.35
+                if weak_ac_drain:
+                    sample = replace(sample, discharge_rate_w=self.smooth_watts)
+                else:
+                    sample = replace(sample, system_watts=self.smooth_watts)
         view = display_state(sample, time.monotonic())
         self.last_eta = view.eta
         self.last_watts = view.watts

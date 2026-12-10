@@ -200,10 +200,15 @@ class PdhPowerMeter:
                 ctypes.byref(value),
             )
             if (status == 0 and value.CStatus in (0, 1)
-                    and math.isfinite(value.doubleValue)
-                    and 0 < value.doubleValue <= MAX_REASONABLE_BATTERY_WATTS * 1000):
-                self.failures = 0
-                return float(value.doubleValue)
+                    and math.isfinite(value.doubleValue)):
+                if 0 < value.doubleValue <= MAX_REASONABLE_BATTERY_WATTS * 1000:
+                    self.failures = 0
+                    return float(value.doubleValue)
+                if value.doubleValue == 0.0:
+                    # Power Meter commonly reports 0 mW while AC/USB-C is online;
+                    # do not tear down and re-init the PDH query in a loop.
+                    self.failures = 0
+                    return None
             self._read_failed(status or value.CStatus)
         except Exception as exc:
             log(f"PDH read failed: {exc}")
@@ -250,6 +255,8 @@ class BatteryReader:
             "online": False,
             "charging": False,
             "charge_rate_w": None,
+            "discharging": False,
+            "discharge_rate_w": None,
             "full_charge_wh": None,
         }
 
@@ -282,12 +289,15 @@ class BatteryReader:
         if percent is None and full_charge_wh and full_charge_wh > 0:
             percent = min(100, max(0, round((remaining_wh / full_charge_wh) * 100)))
         charge_rate = valid_battery_watts(state.Rate) if state.Charging and state.Rate > 0 else None
+        discharge_rate = valid_battery_watts(-state.Rate) if state.Discharging and state.Rate < 0 else None
         self.snapshot = {
             "percent": percent,
             "remaining_wh": remaining_wh,
             "online": bool(state.AcOnLine),
             "charging": bool(state.Charging),
             "charge_rate_w": charge_rate,
+            "discharging": bool(state.Discharging),
+            "discharge_rate_w": discharge_rate,
             "full_charge_wh": full_charge_wh,
         }
         self.updated_at = time.monotonic()
@@ -312,6 +322,7 @@ class BatteryReader:
             s = statuses[0] if statuses else None
             full_capacity = full[0] if full else None
             charge_rate = valid_battery_watts(s.ChargeRate) if s is not None else None
+            discharge_rate = valid_battery_watts(getattr(s, "DischargeRate", None)) if s is not None else None
             self.snapshot = {
                 "percent": (int(b.EstimatedChargeRemaining)
                             if b is not None and b.EstimatedChargeRemaining is not None else None),
@@ -320,6 +331,8 @@ class BatteryReader:
                 "online": bool(s.PowerOnline) if s is not None else False,
                 "charging": bool(s.Charging) if s is not None else False,
                 "charge_rate_w": charge_rate,
+                "discharging": bool(getattr(s, "Discharging", False)) if s is not None else False,
+                "discharge_rate_w": discharge_rate,
                 "full_charge_wh": (
                     float(full_capacity.FullChargedCapacity) / 1000.0
                     if full_capacity is not None and full_capacity.FullChargedCapacity is not None else None
@@ -748,12 +761,15 @@ class SensorSampler:
         self.power = PdhPowerMeter()
         self.battery = BatteryReader()
         self.thermal = ThermalReader()
+        self.next_battery_refresh = 0.0
         self.next_refresh = 0.0
 
     def sample(self):
         now = time.monotonic()
-        if now >= self.next_refresh:
+        if now >= self.next_battery_refresh:
             self.battery.refresh()
+            self.next_battery_refresh = time.monotonic() + 2.0
+        if now >= self.next_refresh:
             self.thermal.refresh()
             self.next_refresh = time.monotonic() + 5.0
         mw = self.power.read_mw()

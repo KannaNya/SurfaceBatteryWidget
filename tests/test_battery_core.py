@@ -40,6 +40,14 @@ class DisplayTests(unittest.TestCase):
         view = display_state(sample(online=True, charging=False, charge_rate_w=20), 101)
         self.assertEqual((view.eta, view.watts), ('AC', None))
 
+    def test_weak_ac_discharging_shows_drain_eta_and_watts(self):
+        view = display_state(
+            sample(online=True, charging=False, discharging=True,
+                   discharge_rate_w=12.0, system_watts=None),
+            101,
+        )
+        self.assertEqual((view.eta, view.watts, view.on_ac), ('150', 12.0, False))
+
     def test_stale_data(self):
         self.assertEqual(display_state(sample(), 116).eta, '--')
         self.assertIsNone(display_state(sample(), 116).watts)

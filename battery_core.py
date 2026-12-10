@@ -46,6 +46,8 @@ class SensorSample:
     online: bool | None = None
     charging: bool = False
     charge_rate_w: float | None = None
+    discharging: bool = False
+    discharge_rate_w: float | None = None
     system_watts: float | None = None
     temperature_c: float | None = None
 
@@ -68,14 +70,22 @@ def display_state(sample, now):
     if not sample.battery_fresh(now):
         return DisplayState(watts=watts, temperature_c=sample.temperature_c)
     if sample.online:
+        if sample.discharging and not sample.charging:
+            # Underpowered USB-C charger / power bank (e.g., 10W): AC is online
+            # but the battery is still net-discharging. Show real net drain & ETA.
+            drain = positive_number(sample.discharge_rate_w) or watts
+            remaining = positive_number(sample.remaining_wh)
+            eta = format_eta(remaining / drain) if remaining and drain else "--"
+            return DisplayState(eta, drain, sample.temperature_c, False)
         # Battery charge rate is not charger input power. Do not substitute
         # system draw when AC is connected but charging is paused.
         rate = positive_number(sample.charge_rate_w) if sample.charging else None
         eta = format_charge_eta(sample.remaining_wh, sample.full_charge_wh, rate)
         return DisplayState(eta, rate, sample.temperature_c, True)
+    drain = watts or positive_number(sample.discharge_rate_w)
     remaining = positive_number(sample.remaining_wh)
-    eta = format_eta(remaining / watts) if remaining and watts else "--"
-    return DisplayState(eta, watts, sample.temperature_c)
+    eta = format_eta(remaining / drain) if remaining and drain else "--"
+    return DisplayState(eta, drain, sample.temperature_c)
 
 
 class EnergyIntegrator:
