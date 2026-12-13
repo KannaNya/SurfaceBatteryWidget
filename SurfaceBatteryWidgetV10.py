@@ -428,12 +428,14 @@ def render_widget_image(
         border_fill = (0, 0, 0, 24)
         primary = (26, 26, 26, 255)
         secondary = (92, 92, 92, 255)
+        charge_accent = (16, 124, 16, 255)  # Fluent Green (light theme)
     else:
         # Sampled from this machine's translucent Win11 taskbar surface.
         card_fill = (40, 41, 44, 255)
         border_fill = (255, 255, 255, 18)
         primary = (255, 255, 255, 255)
         secondary = (166, 166, 166, 255)
+        charge_accent = (108, 203, 95, 255)  # Fluent Soft Green (dark theme)
 
     # Match Win11 taskbar surfaces: one translucent layer, a hairline border,
     # and no simulated bevel, painted gradient, or heavy shadow.
@@ -502,41 +504,54 @@ def render_widget_image(
         segments = []
         
         # 1. ETA / AC Segment
-        if eta_text == "AC":
-            # Icon dimensions
-            icon_w = round(6 * scale * ss)
-            icon_h = round(10 * scale * ss)
-            
-            def make_draw_lightning(w, h):
-                return lambda d, x, y: d.polygon([
-                    (x + w * 0.65, y),
-                    (x + w * 0.15, y + h * 0.55),
-                    (x + w * 0.55, y + h * 0.55),
-                    (x + w * 0.35, y + h),
-                    (x + w * 0.85, y + h * 0.45),
-                    (x + w * 0.45, y + h * 0.45)
-                ], fill=primary)
+        icon_w = round(5.5 * scale * ss)
+        icon_h = round(9.5 * scale * ss)
 
+        def make_draw_lightning(w, h, fill_color):
+            return lambda d, x, y: d.polygon([
+                (x + w * 0.65, y),
+                (x + w * 0.15, y + h * 0.55),
+                (x + w * 0.55, y + h * 0.55),
+                (x + w * 0.35, y + h),
+                (x + w * 0.85, y + h * 0.45),
+                (x + w * 0.45, y + h * 0.45)
+            ], fill=fill_color)
+
+        if eta_text == "AC":
             segments.append({
                 "type": "icon",
-                "width": icon_w + round(3 * scale * ss),
+                "width": icon_w + round(2.5 * scale * ss),
                 "height": icon_h,
-                "draw_fn": make_draw_lightning(icon_w, icon_h)
+                "draw_fn": make_draw_lightning(icon_w, icon_h, charge_accent if charging else primary)
             })
             segments.append({
                 "type": "text",
                 "text": "AC",
                 "font": font_val,
-                "color": primary
+                "color": charge_accent if charging else primary
             })
         elif eta_text in ("--", "FULL"):
+            if charging:
+                segments.append({
+                    "type": "icon",
+                    "width": icon_w + round(2.0 * scale * ss),
+                    "height": icon_h,
+                    "draw_fn": make_draw_lightning(icon_w, icon_h, charge_accent)
+                })
             segments.append({
                 "type": "text",
                 "text": eta_text,
                 "font": font_val,
-                "color": secondary
+                "color": charge_accent if charging and eta_text == "FULL" else secondary
             })
         else:
+            if charging:
+                segments.append({
+                    "type": "icon",
+                    "width": icon_w + round(2.0 * scale * ss),
+                    "height": icon_h,
+                    "draw_fn": make_draw_lightning(icon_w, icon_h, charge_accent)
+                })
             segments.append({
                 "type": "text",
                 "text": eta_text,
@@ -578,17 +593,20 @@ def render_widget_image(
             })
         else:
             val = watts_text[:-1] if watts_text.endswith("W") else watts_text
+            if charging and not val.startswith("+"):
+                val = f"+{val}"
+            watts_color = charge_accent if charging else primary
             segments.append({
                 "type": "text",
                 "text": val,
                 "font": font_val,
-                "color": primary
+                "color": watts_color
             })
             segments.append({
                 "type": "text",
                 "text": "W",
                 "font": font_unit,
-                "color": primary
+                "color": watts_color
             })
 
         # Calculate width of all segments
@@ -645,6 +663,7 @@ class SurfaceBatteryWidget:
         self.last_eta = "--"
         self.last_watts = None
         self.last_temperature_c = None
+        self.last_on_ac = False
         self.last_charging = False
         self.smooth_watts = None
         self.light_theme = system_uses_light_theme()
@@ -849,33 +868,47 @@ class SurfaceBatteryWidget:
             if mode != getattr(self, "last_power_mode", None):
                 self.smooth_watts = None
                 self.last_power_mode = mode
-            weak_ac_drain = bool(sample.online and not sample.charging and sample.discharging)
-            raw_w = sample.discharge_rate_w if weak_ac_drain else sample.system_watts
+            if sample.online and sample.charging:
+                raw_w = sample.charge_rate_w
+                smooth_field = "charge_rate_w"
+            elif sample.online and not sample.charging and sample.discharging:
+                raw_w = sample.discharge_rate_w
+                smooth_field = "discharge_rate_w"
+            elif sample.system_watts is not None and sample.system_watts > 0:
+                raw_w = sample.system_watts
+                smooth_field = "system_watts"
+            else:
+                raw_w = sample.discharge_rate_w
+                smooth_field = "discharge_rate_w"
             if raw_w is not None and raw_w > 0:
                 if self.smooth_watts is None:
                     self.smooth_watts = raw_w
                 else:
                     self.smooth_watts = self.smooth_watts * 0.65 + raw_w * 0.35
-                if weak_ac_drain:
-                    sample = replace(sample, discharge_rate_w=self.smooth_watts)
-                else:
-                    sample = replace(sample, system_watts=self.smooth_watts)
+                sample = replace(sample, **{smooth_field: self.smooth_watts})
         view = display_state(sample, time.monotonic())
         self.last_eta = view.eta
         self.last_watts = view.watts
         self.last_temperature_c = view.temperature_c
-        self.last_charging = view.on_ac
+        self.last_on_ac = view.on_ac
+        self.last_charging = view.charging
         self.render()
         if self.tick <= 5 or self.tick % 30 == 0:
-            watts_text = "--" if view.watts is None else f"{view.watts:.1f}W"
+            if view.watts is None:
+                watts_text = "--"
+            else:
+                watts_text = f"+{view.watts:.1f}W" if view.charging else f"{view.watts:.1f}W"
             temperature_text = "--" if view.temperature_c is None else f"{view.temperature_c:.1f}C"
             log(
                 f"Tick {self.tick}: eta={view.eta}, temp={temperature_text}, watts={watts_text}, "
-                f"ac={view.on_ac}, charging={sample.charging if sample else False}"
+                f"ac={view.on_ac}, charging={view.charging}"
             )
 
     def render(self, force=False) -> None:
-        watts_text = "--" if self.last_watts is None else f"{self.last_watts:.1f}W"
+        if self.last_watts is None:
+            watts_text = "--"
+        else:
+            watts_text = f"+{self.last_watts:.1f}W" if self.last_charging else f"{self.last_watts:.1f}W"
         temperature_text = "--" if self.last_temperature_c is None else f"{round(self.last_temperature_c):.0f}°"
         light_theme = getattr(self, "light_theme", None)
         if light_theme is None:

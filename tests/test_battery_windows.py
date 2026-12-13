@@ -109,6 +109,19 @@ class BackendTests(unittest.TestCase):
         raw = ui.premultiply_bgra(img)
         self.assertEqual(list(raw[:4]), [100, 75, 50, 128])
 
+    def test_charging_render_distinguishes_from_discharging(self):
+        img_charge = ui.render_widget_image('235', '+4.3W', dpi=192, charging=True, temperature_text='38°', light_theme=True)
+        img_drain = ui.render_widget_image('235', '4.3W', dpi=192, charging=False, temperature_text='38°', light_theme=True)
+        self.assertEqual(img_charge.size, (200, 60))
+        self.assertNotEqual(img_charge.tobytes(), img_drain.tobytes())
+        # Charging image should contain green accent pixels (G > R + 30 and G > B + 30)
+        pixels_charge = img_charge.get_flattened_data() if hasattr(img_charge, 'get_flattened_data') else img_charge.getdata()
+        pixels_drain = img_drain.get_flattened_data() if hasattr(img_drain, 'get_flattened_data') else img_drain.getdata()
+        green_pixels = sum(1 for r, g, b, a in pixels_charge if a > 128 and g > r + 30 and g > b + 30)
+        drain_green = sum(1 for r, g, b, a in pixels_drain if a > 128 and g > r + 30 and g > b + 30)
+        self.assertGreater(green_pixels, 20)
+        self.assertEqual(drain_green, 0)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -61,6 +61,7 @@ class DisplayState:
     watts: float | None = None
     temperature_c: float | None = None
     on_ac: bool = False
+    charging: bool = False
 
 
 def display_state(sample, now):
@@ -76,16 +77,16 @@ def display_state(sample, now):
             drain = positive_number(sample.discharge_rate_w) or watts
             remaining = positive_number(sample.remaining_wh)
             eta = format_eta(remaining / drain) if remaining and drain else "--"
-            return DisplayState(eta, drain, sample.temperature_c, False)
+            return DisplayState(eta, drain, sample.temperature_c, False, False)
         # Battery charge rate is not charger input power. Do not substitute
         # system draw when AC is connected but charging is paused.
         rate = positive_number(sample.charge_rate_w) if sample.charging else None
         eta = format_charge_eta(sample.remaining_wh, sample.full_charge_wh, rate)
-        return DisplayState(eta, rate, sample.temperature_c, True)
+        return DisplayState(eta, rate, sample.temperature_c, True, bool(sample.charging))
     drain = watts or positive_number(sample.discharge_rate_w)
     remaining = positive_number(sample.remaining_wh)
     eta = format_eta(remaining / drain) if remaining and drain else "--"
-    return DisplayState(eta, drain, sample.temperature_c)
+    return DisplayState(eta, drain, sample.temperature_c, False, False)
 
 
 class EnergyIntegrator:

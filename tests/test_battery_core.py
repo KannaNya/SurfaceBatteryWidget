@@ -30,15 +30,15 @@ class DisplayTests(unittest.TestCase):
 
     def test_discharge(self):
         view = display_state(sample(), 101)
-        self.assertEqual((view.eta, view.watts, view.on_ac), ('180', 10, False))
+        self.assertEqual((view.eta, view.watts, view.on_ac, view.charging), ('180', 10, False, False))
 
     def test_charging(self):
         view = display_state(sample(online=True, charging=True, charge_rate_w=20), 101)
-        self.assertEqual((view.eta, view.watts, view.on_ac), ('30', 20, True))
+        self.assertEqual((view.eta, view.watts, view.on_ac, view.charging), ('30', 20, True, True))
 
     def test_ac_idle_does_not_show_system_draw_as_charge_power(self):
         view = display_state(sample(online=True, charging=False, charge_rate_w=20), 101)
-        self.assertEqual((view.eta, view.watts), ('AC', None))
+        self.assertEqual((view.eta, view.watts, view.on_ac, view.charging), ('AC', None, True, False))
 
     def test_weak_ac_discharging_shows_drain_eta_and_watts(self):
         view = display_state(
@@ -46,7 +46,7 @@ class DisplayTests(unittest.TestCase):
                    discharge_rate_w=12.0, system_watts=None),
             101,
         )
-        self.assertEqual((view.eta, view.watts, view.on_ac), ('150', 12.0, False))
+        self.assertEqual((view.eta, view.watts, view.on_ac, view.charging), ('150', 12.0, False, False))
 
     def test_stale_data(self):
         self.assertEqual(display_state(sample(), 116).eta, '--')
